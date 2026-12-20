@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "server.mjs": { "includeFiles": "supabase-ca.crt" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/index.html" }
+  ]
+}

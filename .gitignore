@@ -5,3 +5,6 @@ duet-*.mjs
 testing-link.mjs
 qa-statement.pdf
 zeram-qa.patch
+.vercel/
+public/icons.js
+public/font.woff2

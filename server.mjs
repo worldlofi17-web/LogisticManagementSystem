@@ -11,7 +11,8 @@ import {
 import { promisify } from "node:util";
 import { z } from "zod";
 import { db } from "./db.mjs";
-await db.query(`
+// The hosted database is already provisioned. Keep DDL and cleanup out of cold starts.
+if (!process.env.VERCEL) await db.query(`
 create schema if not exists zeram;
 revoke all on schema zeram from public;
 create table if not exists zeram.org(id uuid primary key,name text not null,data jsonb not null,version int default 0,demo boolean default false,created timestamptz default now());
@@ -23,6 +24,7 @@ create table if not exists zeram.license(org uuid primary key references zeram.o
 delete from zeram.session where expires<now();
 delete from zeram.org where demo and created<now()-interval '1 day';`);
 const app = express();
+if (process.env.VERCEL) app.set("trust proxy", 1);
 app.use(
   helmet({
     strictTransportSecurity: false,
@@ -612,6 +614,7 @@ app.post("/api/:action", async (q, r) => {
     c.release();
   }
 });
-export const server = app.listen(process.env.PORT || 4173, "127.0.0.1", () =>
+export default app;
+export const server = process.env.VERCEL ? null : app.listen(process.env.PORT || 4173, "127.0.0.1", () =>
   console.log("Zeram ready"),
 );
