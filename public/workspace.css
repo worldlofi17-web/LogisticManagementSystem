@@ -1,0 +1,232 @@
+aside {
+  overflow: hidden;
+}
+aside nav {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #416162 transparent;
+  scrollbar-gutter: stable;
+}
+aside .company {
+  margin-bottom: 6px;
+}
+aside footer {
+  padding-top: 12px;
+  border-top: 1px solid #ffffff1a;
+}
+aside nav button {
+  padding-inline: 8px;
+  font-size: 12.4px;
+  text-align: left;
+}
+.tabs,
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.tabs {
+  margin: 0 20px 14px;
+}
+.tabs button,
+.rowActions button {
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.tabs b {
+  background: #eef3f3;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.tabs .selected {
+  background: #093e3e;
+  color: white;
+  border-color: #093e3e;
+}
+.tabs .selected b {
+  background: #c3fc87;
+  color: #093e3e;
+}
+.task {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  grid-template-columns: 85px minmax(0, 1fr) 140px minmax(170px, auto);
+  padding: 12px 22px;
+  border-top: 1px solid #edf1f1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.task .link {
+  justify-self: start;
+}
+.task small,
+#matches small {
+  display: block;
+  margin-top: 4px;
+}
+.rowActions {
+  justify-content: flex-end;
+}
+.notice,
+.recent,
+#quote {
+  padding: 12px 16px;
+  background: #edf8f5;
+  color: #096553;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.notice {
+  background: #fff4df;
+  color: #82450b;
+  margin: 12px;
+}
+.recent {
+  margin: 0;
+}
+.recent select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+#message {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  margin: 15px 0;
+  border: 1px solid #dfe6e6;
+  border-radius: 9px;
+  padding: 14px;
+  font:
+    14px/1.6 Inter,
+    Arial;
+  color: inherit;
+}
+.search {
+  position: relative;
+}
+#matches {
+  position: absolute;
+  top: 110%;
+  left: 0;
+  z-index: 1;
+  width: min(410px, 84vw);
+  background: white;
+  border: 1px solid #dfe6e6;
+  border-radius: 12px;
+  padding: 8px;
+  box-shadow: 0 12px 34px #092f3220;
+}
+#matches button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  border: none;
+  overflow-wrap: anywhere;
+}
+#matches b {
+  white-space: nowrap;
+  color: #087967;
+}
+#matches p {
+  font-size: 12px;
+  padding: 0 12px;
+}
+@media (max-width: 720px) {
+  .task {
+    grid-template-columns: 85px minmax(0, 1fr);
+    padding: 12px;
+    gap: 8px;
+  }
+  .tabs {
+    margin: 0 12px 12px;
+  }
+  .tabs button {
+    gap: 4px;
+    padding: 6px;
+  }
+  .rowActions {
+    justify-content: start;
+  }
+  #matches {
+    left: -40px;
+  }
+}
+@media (max-height: 520px) {
+  aside .company,
+  aside .brand {
+    display: none;
+  }
+  aside {
+    padding-top: 5px;
+  }
+}
+.tools,
+.export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 20px 0;
+}
+.card .export,
+.card .tools {
+  margin: 0 22px 20px;
+}
+.internal {
+  background: #f4f9f8;
+  padding: 14px;
+  border-radius: 12px;
+}
+.internal h4 {
+  margin: 0;
+}
+.tracking {
+  margin: 10vh auto;
+  background: white;
+  width: min(92%, 540px);
+  border-radius: 20px;
+  box-shadow: 0 12px 55px #09372f10;
+  padding: 36px;
+}
+.tracking p {
+  margin: 26px 0;
+}
+#url {
+  width: 100%;
+  margin: 16px 0;
+}
+dialog {
+  max-height: 92dvh;
+}
+dialog footer {
+  flex-wrap: wrap;
+}
+dialog label {
+  min-width: 0;
+}
+dialog input {
+  max-width: 100%;
+}
+.card td {
+  max-width: 340px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.card td button {
+  white-space: nowrap;
+}
+@media print {
+  .internal,
+  .tools {
+    display: none !important;
+  }
+  dialog[open] {
+    max-height: none !important;
+    overflow: visible;
+  }
+}

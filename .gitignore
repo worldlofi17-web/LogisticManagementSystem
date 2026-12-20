@@ -1,0 +1,7 @@
+.env*
+node_modules/
+*.log
+duet-*.mjs
+testing-link.mjs
+qa-statement.pdf
+zeram-qa.patch
