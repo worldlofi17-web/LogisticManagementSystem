@@ -77,7 +77,8 @@ try {
   const token = (await p.inputValue("#url")).split("/").at(-1);
   const tracked = await post("track", { token });
   assert.equal(tracked.status, "Delivered");
-  assert.equal(tracked.driver, undefined);
+  assert.equal(tracked.driver, "Test");
+  assert.equal(tracked.driverPhone, undefined);
   await p.click("[data-a=close]");
   await p.click('nav [data-id="12"]');
   const saved = p.waitForEvent("download");

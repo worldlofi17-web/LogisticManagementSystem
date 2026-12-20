@@ -1,3 +1,15 @@
+function driverFields(x) {
+  return (
+    field("driver", "Driver name", "text", x?.driver) +
+    field(
+      "driverPhone",
+      "Driver phone (optional)",
+      "tel",
+      x?.driverPhone,
+      'pattern=".*"',
+    )
+  );
+}
 function gst(value) {
   return field(
     "gstin",
@@ -28,6 +40,7 @@ function directory(customer) {
     return [
       esc(x.name),
       esc(customer ? x.contact : x.driver),
+      ...(customer ? [] : [esc(x.driverPhone || "—")]),
       esc(customer ? x.address : x.kind),
       customer
         ? esc(x.gstin) || "—"
@@ -45,7 +58,7 @@ function directory(customer) {
     table(
       customer
         ? "Customer|Contact|Address|GSTIN|Outstanding|"
-        : "Vehicle|Driver|Type|Renewal|Dispatch|",
+        : "Vehicle|Driver|Phone|Type|Renewal|Dispatch|",
       rows,
     ),
     can ? btn(action, customer ? "New customer" : "Add vehicle", "plus") : "",
@@ -75,7 +88,10 @@ function actions(j) {
         ? button("proof", "Attach POD", "paperclip")
         : "") +
     (s.ops
-      ? button("share", "Tracking link", "link") +
+      ? (j.driverPhone
+          ? '<label class="phoneShare"><input type="checkbox" id="includePhone">Include driver phone in new tracking link</label>'
+          : "") +
+        button("share", "Tracking link", "link") +
         (j.shared && Date.parse(j.shared) > Date.now()
           ? button("revoke", "Revoke link", "unlink")
           : "")
@@ -149,42 +165,53 @@ function settings() {
   );
 }
 function reports() {
-  const costs = sum(d.expenses),
-    freight = sum(jobs, (j) => j.freight);
+  const booked = jobs.filter((j) => inRange(j.created, reportRange));
+  const expenses = d.expenses.filter((x) => inRange(x.date, reportRange));
+  const receipts = d.payments.filter((x) => inRange(x.date, reportRange));
+  const cancelled = d.cancelled.filter((x) =>
+    inRange(x.cancelled, reportRange),
+  );
+  const costs = sum(expenses),
+    freight = sum(booked, (j) => j.freight);
   return (
+    rangeBar(false) +
     metrics([
       ["Freight", money(freight), "truck"],
       ["Expenses", money(costs), "fuel"],
       ["Margin before tax", money(freight - costs), "wallet"],
-      ["Cash collected", money(sum(d.payments)), "banknote"],
+      ["Cash collected", money(sum(receipts)), "banknote"],
     ]) +
     panel(
+      "Simple report",
+      "<p>Bookings by booking date. Paid and balance show current totals for those bookings. Receipts and expenses above use transaction dates.</p>" +
+        table(
+          "Booked|Shipment|Customer|Status|Total|Paid|Balance",
+          booked.map((j) => [
+            date(j.created),
+            open(j),
+            esc(j.customer),
+            pill(j.status),
+            money(j.gross),
+            money(j.paid),
+            money(j.balance),
+          ]),
+        ),
+      btn("export", "Simple CSV", "download", "", "Simple"),
+    ) +
+    panel(
       "Download CSV",
-      '<div class="export">' +
-        field(
-          "from",
-          "Start date",
-          "date",
-          [
-            day(),
-            ...jobs.map((j) => j.created),
-            ...d.expenses.map((x) => x.date),
-            ...d.payments.map((x) => x.date),
-          ].sort()[0],
-        ) +
-        field("to", "End date", "date", day()) +
-        '</div><div class="tools">' +
+      '<div class="tools">' +
         ["Shipments", "GST", "Receipts", "Expenses", "Cancelled"]
           .map((n) => btn("export", n, "download", "", n))
           .join("") +
-        "</div><p>Dates apply to CSV downloads. Shipment and GST exports use the booking date.</p>",
+        "</div>",
     ) +
     panel(
       "Trip margins",
       table(
         "Shipment|Vehicle|Freight|Trip expenses|Margin",
-        jobs.map((j) => {
-          const cost = sum(d.expenses.filter((e) => e.job === j.id));
+        booked.map((j) => {
+          const cost = sum(expenses.filter((e) => e.job === j.id));
           return [
             open(j),
             esc(j.vehicle),
@@ -199,7 +226,7 @@ function reports() {
       "Cancelled bookings",
       table(
         "Date|Shipment|Customer|Reason",
-        d.cancelled.map((j) => [
+        cancelled.map((j) => [
           date(j.cancelled),
           "ZR-" + j.number,
           esc(j.customer),
@@ -223,6 +250,19 @@ function exportRows(kind) {
   const ref = (id) =>
     id ? "ZR-" + jobs.find((j) => j.id === id).number : "General";
   const data = {
+    Simple: [
+      ["Booked", "Shipment", "Customer", "Status", "Total", "Paid", "Balance"],
+      ...jobs.map((j) => [
+        j.created,
+        "ZR-" + j.number,
+        j.customer,
+        j.status,
+        j.gross,
+        j.paid,
+        j.balance,
+      ]),
+    ],
+    Ledger: kind === "Ledger" ? ledgerRows({ start, end }).csv : [],
     Shipments: [
       [
         "Booked",
@@ -232,6 +272,7 @@ function exportRows(kind) {
         "Destination",
         "Vehicle",
         "Driver",
+        "Driver phone",
         "Cargo",
         "Due",
         "Status",
@@ -248,6 +289,7 @@ function exportRows(kind) {
         j.destination,
         j.vehicle,
         j.driver,
+        j.driverPhone,
         j.cargo,
         j.due,
         j.status,
@@ -310,30 +352,53 @@ function exportRows(kind) {
 }
 async function tracking() {
   const j = await api("track", { token: location.hash.slice(7) });
-  app.innerHTML =
-    '<main class="tracking">' +
-    brand +
-    "<p>Shipment ZR-" +
-    j.number +
-    "</p><h1>" +
-    esc(j.origin) +
-    " → " +
-    esc(j.destination) +
-    "</h1><p>" +
-    pill(j.status) +
-    "</p><h3>" +
-    (j.delivered
-      ? "Delivered " + date(j.delivered)
-      : "Delivery due " + date(j.due)) +
-    "</h3>" +
-    (j.checkpoint
-      ? "<p>" +
-        esc(j.checkpoint) +
-        " · " +
-        new Date(j.updated).toLocaleString() +
-        "</p>"
-      : "") +
-    "<p>Carrier updates · Refresh for the latest status</p></main>";
+  const active = states.indexOf(j.status);
+  const milestones = [j.created, j.dispatched, j.delivered];
+  const timeline = states
+    .map(
+      (state, i) =>
+        '<li class="' +
+        (i <= active ? "reached" : "") +
+        '">' +
+        icon(i <= active ? "circle-check" : "circle") +
+        "<div><b>" +
+        state +
+        "</b><small>" +
+        (milestones[i]
+          ? date(milestones[i])
+          : i > active
+            ? "Pending"
+            : "Confirmed") +
+        "</small></div></li>",
+    )
+    .join("");
+  const contact = j.driverPhone
+    ? '<a class="call" href="tel:' +
+      j.driverPhone.replace(/[^+0-9]/g, "") +
+      '">' +
+      icon("phone") +
+      esc(j.driverPhone) +
+      "</a>"
+    : "";
+  const checkpoint = j.checkpoint
+    ? '<section class="checkin">' +
+      icon("map-pin") +
+      "<div>Last checkpoint<b>" +
+      esc(j.checkpoint) +
+      "</b><small>" +
+      esc(new Date(j.updated).toLocaleString("en-IN")) +
+      "</small></div></section>"
+    : "";
+  app.innerHTML = `<main class="tracking">
+    <header>${brand}${btn("reloadTracking", "Refresh", "refresh-cw")}</header>
+    <article><header><b>Shipment ZR-${j.number}</b>${pill(j.status)}</header>
+    <div class="route"><h1>${esc(j.origin)}</h1>${icon("move-right")}<h1>${esc(j.destination)}</h1></div>
+    <div class="eta">${icon("calendar-days")} ${j.delivered ? "Delivered " + date(j.delivered) : "Delivery due " + date(j.due)}</div></article>
+    <div class="tabs"><button type="button" data-a="trackTab" data-id="details" aria-pressed="true" class="selected">Trip details</button><button type="button" data-a="trackTab" data-id="history" aria-pressed="false">Timeline</button></div>
+    <section id="details">${checkpoint}<section class="crew">${icon("truck")}<div>Vehicle<b>${esc(j.vehicle)}</b></div></section>
+    <section class="crew">${icon("user")}<div>Driver<b>${esc(j.driver) || "Contact carrier"}</b></div>${contact}</section></section>
+    <section id="history" hidden><ol>${timeline}</ol></section>
+    <small>Updates provided by the carrier · Refresh for the latest status</small></main>`;
   paint();
 }
 window.addEventListener("hashchange", () => location.reload());

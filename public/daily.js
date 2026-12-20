@@ -19,14 +19,16 @@ function taskGroups() {
     },
     {
       label: "Missing POD file",
-      match: (j) => j.status === "Delivered" && !j.proof,
+      match: (j) => j.status === "Delivered" && !j.proof && !j.hasProof,
     },
   ];
 }
 function taskPanel() {
   const groups = taskGroups().map((g) => ({
     ...g,
-    items: jobs.filter(g.match),
+    items: jobs.filter(
+      (j) => inRange(j[shipmentBasis], shipmentRange) && g.match(j),
+    ),
   }));
   const group =
     groups.find((g) => g.label === queueKey) ||
@@ -204,13 +206,17 @@ function reuse(j, inForm = false) {
     "destination",
     "vehicle",
     "driver",
+    "driverPhone",
     "freight",
     "tax",
     "cargo",
   ];
   for (const k of keys) form.elements[k].value = j[k] ?? "";
   const current = d.fleet.find((x) => x.name === j.vehicle);
-  if (current) form.elements.driver.value = current.driver;
+  if (current) {
+    form.elements.driver.value = current.driver;
+    form.elements.driverPhone.value = current.driverPhone || "";
+  }
   form.elements.due.value = "";
   $("#recent").closest("label").outerHTML =
     '<p class="recent">Copied ZR-' +
@@ -237,7 +243,15 @@ document.addEventListener("input", (e) => {
   box.hidden = !term;
   if (!term) return;
   const matched = jobs.filter((j) =>
-    ["ZR-" + j.number, j.origin, j.destination, j.customer, j.vehicle, j.driver]
+    [
+      "ZR-" + j.number,
+      j.origin,
+      j.destination,
+      j.customer,
+      j.vehicle,
+      j.driver,
+      j.driverPhone,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(term),

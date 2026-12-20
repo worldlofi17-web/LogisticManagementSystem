@@ -1,5 +1,7 @@
 ﻿import express from "express";
 import helmet from "helmet";
+import { allMenus, menuSelection, authorize, visibleData } from "./access.mjs";
+import { driverPhone, separateDriver, publicDriver } from "./driver.mjs";
 import { rateLimit } from "express-rate-limit";
 import {
   randomUUID as id,
@@ -94,6 +96,9 @@ function demo() {
       destination: cities[(i + 3) % 8],
       vehicle: "MH 04 Z " + (2401 + i),
       driver: "Driver " + ((i % 8) + 1),
+      driverPhone: "000000000" + ((i % 8) + 1),
+      dispatched: i >= 3 ? today(-Math.floor(i / 2) + 1) : undefined,
+      delivered: i >= 12 ? today(-Math.floor(i / 2) + 4) : undefined,
       due: today(i < 12 ? (i % 5) - 1 : -Math.floor(i / 2) + 4),
       created: today(-Math.floor(i / 2)),
       status: i < 3 ? "Booked" : i < 12 ? "In transit" : "Delivered",
@@ -145,6 +150,9 @@ app.post(
       delivered,
     } = j;
     r.json({
+      ...publicDriver(j),
+      created: j.created,
+      dispatched: j.dispatched,
       number,
       origin,
       destination,
@@ -240,12 +248,34 @@ app.post("/api/:action", async (q, r) => {
       t,
     );
     if (!m) fail("Sign in again", 401);
+    const home = m.org;
+    const admin = m.role === "Admin";
+    const [owner] = admin
+      ? await query(
+          "select id from zeram.org where id=$1 and not demo and data->>'platformAdmin'=$2",
+          home,
+          m.id,
+        )
+      : [];
+    const companies = owner
+      ? await query(
+          "select id,name from zeram.org where id=$1 or (not demo and data->>'managedBy'=$2) order by name,id",
+          home,
+          m.id,
+        )
+      : [];
+    if (b.workspace && b.workspace !== home) {
+      if (!owner || !companies.some((x) => x.id === b.workspace))
+        fail("Company access denied", 403);
+      m.org = b.workspace;
+    }
     const [o] = await query(
       "select * from zeram.org where id=$1 for update",
       m.org,
     );
+    if (!o || (m.org !== home && o.data.managedBy !== m.id))
+      fail("Company access denied", 403);
     const d = o.data,
-      admin = m.role === "Admin",
       lead = admin || m.role === "Manager",
       finance = lead || m.role === "Accountant",
       ops = lead || m.role === "Operator";
@@ -253,20 +283,36 @@ app.post("/api/:action", async (q, r) => {
     d.fleet ??= [];
     d.cancelled ??= [];
     d.profile ??= {};
+    d.menuGrants ??= {};
+    const menus = admin ? allMenus : (d.menuGrants[m.id] ?? allMenus);
+    authorize(a, menus, fail);
     const [license] = await query(
       "select plan,seats,to_char(until_date,'YYYY-MM-DD') as expiry from zeram.license where org=$1",
       m.org,
     );
     const expired = license && license.expiry < today();
     if (a === "state") {
-      let team = await query(
-        "select id,name,email,parent,role,active from zeram.member where org=$1 and ($2 or parent=$3 or id=$3) order by name",
-        m.org,
-        admin,
-        m.id,
-      );
+      d.jobs.forEach(separateDriver);
+      d.fleet.forEach(separateDriver);
+      let team = menus.includes(9)
+        ? await query(
+            "select id,name,email,parent,role,active from zeram.member where org=$1 and ($2 or parent=$3 or id=$3) order by name",
+            m.org,
+            admin,
+            m.id,
+          )
+        : [];
+      if (admin)
+        team = team.map((u) => ({
+          ...u,
+          menus: d.menuGrants[u.id] ?? allMenus,
+        }));
       return await done({
         ...o,
+        data: visibleData(d, menus),
+        menus,
+        companies,
+        home,
         team,
         m,
         finance,
@@ -308,7 +354,41 @@ app.post("/api/:action", async (q, r) => {
         if (+total.count >= license.seats) fail("Plan seat limit reached");
       } else if (+n.count >= license.seats) fail("Plan seat limit reached");
     }
-    if (a === "profile" && admin) {
+    if (a === "onboard" && owner) {
+      const name = str.parse(b.company),
+        org = id();
+      if (companies.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+        fail("A company with this name already exists");
+      const data = {
+        ...blank(),
+        managedBy: m.id,
+        profile: { address: str.parse(b.address), phone: str.parse(b.phone) },
+      };
+      data.log.push({
+        name: m.name,
+        action: "onboard",
+        detail: name,
+        time: new Date().toISOString(),
+      });
+      await query(
+        "insert into zeram.org(id,name,data) values($1,$2,$3)",
+        org,
+        name,
+        data,
+      );
+      detail = name;
+      r.locals.result = { workspace: org };
+    } else if (a === "permissions" && admin && !o.demo) {
+      const [target] = await query(
+        "select id,name from zeram.member where org=$1 and id=$2 and role<>'Admin'",
+        m.org,
+        b.id,
+      );
+      if (!target) fail("Account unavailable", 403);
+      const selected = menuSelection(b.menus, menus, fail);
+      d.menuGrants[target.id] = selected;
+      detail = target.name + " · " + selected.length + " menus";
+    } else if (a === "profile" && admin) {
       d.profile = z
         .object({
           address: str,
@@ -362,7 +442,7 @@ app.post("/api/:action", async (q, r) => {
                   .toUpperCase()
                   .regex(/^([A-Z0-9]{15})?$/),
               }
-            : { name: str, driver: str, kind: str, renewal: date },
+            : { name: str, driver: str, driverPhone, kind: str, renewal: date },
         )
         .parse(b);
       if (
@@ -383,6 +463,8 @@ app.post("/api/:action", async (q, r) => {
       j.updated = new Date().toISOString();
       detail = j.checkpoint;
     } else if (a === "share" && ops && j) {
+      separateDriver(j);
+      j.shareDriverPhone = b.includePhone === true && !!j.driverPhone;
       const token = randomBytes(32).toString("hex");
       await query(
         "insert into zeram.tracking values($1,$2,$3,now()+interval '7 days') on conflict(org,job) do update set token=excluded.token,expires=excluded.expires",
@@ -399,6 +481,7 @@ app.post("/api/:action", async (q, r) => {
         j.id,
       );
       delete j.shared;
+      delete j.shareDriverPhone;
     } else if (a === "cancel" && lead && j?.status === "Booked") {
       if (
         d.payments.some((p) => p.job === j.id) ||
@@ -439,7 +522,8 @@ app.post("/api/:action", async (q, r) => {
       );
       j.proof = kind;
     } else if (a === "member" && lead && !o.demo) {
-      await add(
+      const selected = menuSelection(b.menus, menus, fail);
+      const memberId = await add(
         m.org,
         z
           .enum(
@@ -451,6 +535,7 @@ app.post("/api/:action", async (q, r) => {
         m.id,
         b,
       );
+      d.menuGrants[memberId] = selected;
       detail = b.name;
     } else if (a === "toggle" && lead && b.id !== m.id) {
       if (
@@ -478,6 +563,7 @@ app.post("/api/:action", async (q, r) => {
           destination: str,
           vehicle: str,
           driver: str,
+          driverPhone,
           cargo: z.string().trim().max(180).default(""),
           due: date,
           freight: amount,
@@ -494,6 +580,8 @@ app.post("/api/:action", async (q, r) => {
           j.gstin = customer?.gstin || "";
           j.eway = "";
         }
+        if (j.driver !== job.driver || j.driverPhone !== job.driverPhone)
+          delete j.shareDriverPhone;
         Object.assign(j, job, { address: customer?.address || "" });
       } else {
         const number = 1001 + d.jobs.length + d.cancelled.length;
@@ -618,4 +706,3 @@ app.post("/api/:action", async (q, r) => {
 app.listen(process.env.PORT || 4173, "127.0.0.1", () =>
   console.log("Zeram ready"),
 );
-

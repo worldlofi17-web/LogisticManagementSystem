@@ -18,7 +18,9 @@ const esc = (v) =>
 const icon = (n) => `<i data-lucide="${n}"></i>`;
 const brand = '<strong class="brand"><b>↗</b>zeram</strong>';
 const btn = (a, label, i = "", cl = "", id = "") =>
-  `<button type="button" data-a="${a}" data-id="${id}" class="${cl}">${i ? icon(i) : ""}${label}</button>`;
+  !controlAllowed(a, id)
+    ? ""
+    : `<button type="button" data-a="${a}" data-id="${id}" class="${cl}">${i ? icon(i) : ""}${label}</button>`;
 const nav = [
   "Overview",
   "Shipments",
@@ -34,6 +36,8 @@ const nav = [
   "Customers",
   "Reports & exports",
   "Company & account",
+  "Customer ledger",
+  "Companies",
 ];
 const icons = [
   "layout-dashboard",
@@ -50,6 +54,8 @@ const icons = [
   "contact",
   "download",
   "settings",
+  "book-open",
+  "building-2",
 ];
 const money = (n) =>
   "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -82,7 +88,7 @@ async function api(a, b = {}) {
   const r = await fetch("/api/" + a, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Zeram": "1" },
-    body: JSON.stringify({ ...b, version: s?.version }),
+    body: JSON.stringify({ workspace: s?.id, ...b, version: s?.version }),
   });
   if (r.status === 429) throw Error("Too many attempts. Please try later.");
   const x = await r.json();
@@ -94,8 +100,10 @@ async function api(a, b = {}) {
   if (!r.ok) throw Error(x.error || "Please try again");
   return x;
 }
-async function load() {
-  s = await api("state");
+async function load(target) {
+  const next = await api("state", { workspace: target || s?.id });
+  if (target && next) resetWorkspace();
+  s = next;
   if (!s) return;
   d = s.data;
   jobs = d.jobs.map((j) => {
@@ -123,7 +131,7 @@ async function save(a, b) {
       return;
     }
     try {
-      await load();
+      await load(result.workspace);
     } catch {
       toast("Saved. Refresh to see your changes.");
       return;
@@ -133,7 +141,9 @@ async function save(a, b) {
     if (result.token)
       return popup(
         "Customer tracking",
-        '<p>Valid for seven days. Anyone with this link can see route, checkpoints and delivery status. Generating another link replaces this one.</p><input id="url" readonly value="' +
+        "<p>Valid for seven days. Includes route, status, checkpoints, vehicle and driver name" +
+          (b.includePhone ? " and phone" : "") +
+          '. A new link replaces the previous one.</p><input id="url" readonly value="' +
           esc(location.origin + "/#track/" + result.token) +
           '">' +
           btn("copy", "Copy link", "copy", "primary"),
@@ -152,6 +162,7 @@ function field(name, label, type = "text", value = "", extra = "") {
 const form = (a, fields, label, id = "") =>
   `<form data-a="${a}" data-id="${id}">${fields}<button class="primary">${label}${icon("arrow-right")}</button></form>`;
 function auth(reg = false) {
+  resetRanges();
   sideOffset = 0;
   queueKey = "";
   s = d = jobs = null;
@@ -178,13 +189,18 @@ const panel = (title, body, action = "") =>
 const metrics = (arr) =>
   '<div class="stats">' +
   arr
-    .map(
-      ([title, v, i], k) =>
-        `<section class="card"><div class="metric"><b class="tone${k}">${icon(i)}</b>${title}</div><strong>${v}</strong></section>`,
-    )
+    .map(([title, v, i, target], k) => {
+      const label = `<span class="metric"><b class="tone${k}">${icon(i)}</b>${title}</span><strong>${v}</strong>`;
+      return target === undefined || !allowed(1)
+        ? '<section class="card">' + label + "</section>"
+        : btn("overview", label, "", "card metricLink", target);
+    })
     .join("") +
   "</div>";
-const open = (j) => btn("detail", "ZR-" + j.number, "", "link", j.id);
+const open = (j) =>
+  allowed(1)
+    ? btn("detail", "ZR-" + j.number, "", "link", j.id)
+    : "ZR-" + j.number;
 function shipments(list) {
   return table(
     "Shipment|Customer|Route|Delivery due|Status|Balance" + (s.ops ? "|" : ""),
@@ -199,7 +215,8 @@ function shipments(list) {
     ]),
   );
 }
-function charts() {
+function charts(jobsToChart = jobs) {
+  const jobs = jobsToChart;
   const days = Array.from({ length: 14 }, (_, i) => day(i - 13)),
     counts = days.map((dt) =>
       sum(
@@ -260,67 +277,89 @@ function content() {
           j.origin,
           j.destination,
           j.driver,
+          j.driverPhone || "",
           j.vehicle,
           "ZR-" + j.number,
         ]
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase())) &&
+      inRange(j[shipmentBasis], shipmentRange) &&
       (!filter ||
+        (filter === "Outstanding" && j.balance > 0) ||
         j.status === filter ||
         (filter === "Late" && late(j)) ||
         selectedTask?.match(j)),
   );
   switch (page) {
     case 0:
+      const overview = jobs.filter((j) =>
+        inRange(j[shipmentBasis], shipmentRange),
+      );
       return (
+        rangeBar(true) +
         metrics([
-          ["Total shipments", jobs.length, "package"],
+          ["Total shipments", overview.length, "package", ""],
           [
             "In transit",
-            jobs.filter((j) => j.status === states[1]).length,
+            overview.filter((j) => j.status === states[1]).length,
             "truck",
+            "In transit",
           ],
           [
             "Delivered",
-            jobs.filter((j) => j.status === states[2]).length,
+            overview.filter((j) => j.status === states[2]).length,
             "circle-check",
+            "Delivered",
           ],
-          ["Outstanding", money(due), "wallet"],
+          [
+            "Outstanding",
+            money(sum(overview, (j) => j.balance)),
+            "wallet",
+            "Outstanding",
+          ],
         ]) +
+        '<div class="shortcuts">' +
+        btn("nav", "Customer ledger", "book-open", "", 14) +
+        btn("nav", "Simple report", "file-text", "", 12) +
+        "</div>" +
         taskPanel() +
-        charts() +
+        charts(overview) +
         panel(
           "Recent shipments",
-          shipments(jobs.slice(0, 6)),
-          btn("nav", "View all →", "", "link", 1),
+          shipments(overview.slice(0, 6)),
+          btn("overview", "View all →", "", "link"),
         )
       );
     case 1:
-      return panel(
-        "Shipments · " + list.length,
-        shipments(list),
-        '<select id="filter">' +
-          [
-            "",
-            ...states,
-            "Late",
-            ...taskGroups()
-              .map((g) => g.label)
-              .filter((x) => x !== "Late"),
-          ]
-            .map(
-              (x) =>
-                '<option value="' +
-                x +
-                '" ' +
-                (filter === x ? "selected" : "") +
-                ">" +
-                (x || "All statuses") +
-                "</option>",
-            )
-            .join("") +
-          "</select>",
+      return (
+        rangeBar(true) +
+        panel(
+          "Shipments · " + list.length,
+          shipments(list),
+          '<select aria-label="Shipment status" id="filter">' +
+            [
+              "",
+              ...states,
+              "Outstanding",
+              "Late",
+              ...taskGroups()
+                .map((g) => g.label)
+                .filter((x) => x !== "Late"),
+            ]
+              .map(
+                (x) =>
+                  '<option value="' +
+                  x +
+                  '" ' +
+                  (filter === x ? "selected" : "") +
+                  ">" +
+                  (x || "All statuses") +
+                  "</option>",
+              )
+              .join("") +
+            "</select>",
+        )
       );
     case 2:
       return (
@@ -328,10 +367,11 @@ function content() {
         panel(
           "Vehicle assignments",
           table(
-            "Vehicle|Driver & contact|Shipment|Route|Status",
+            "Vehicle|Driver|Phone|Shipment|Route|Status",
             jobs.map((j) => [
               esc(j.vehicle),
               esc(j.driver),
+              esc(j.driverPhone || "—"),
               open(j),
               esc(j.origin) + " → " + esc(j.destination),
               pill(j.status),
@@ -485,8 +525,19 @@ function content() {
             u.role,
             esc(s.team.find((x) => x.id === u.parent)?.name) || "—",
             u.active ? "Active" : "Disabled",
-            s.lead && u.id !== s.m.id
-              ? btn("toggle", u.active ? "Disable" : "Enable", "", "", u.id)
+            s.lead && u.id !== s.m.id && u.role !== "Admin"
+              ? '<div class="rowActions">' +
+                (s.m.role === "Admin"
+                  ? btn(
+                      "permissions",
+                      "Menus · " + u.menus.length,
+                      "list-checks",
+                      "",
+                      u.id,
+                    )
+                  : "") +
+                btn("toggle", u.active ? "Disable" : "Enable", "", "", u.id) +
+                "</div>"
               : "",
           ]),
         ),
@@ -498,8 +549,12 @@ function content() {
       );
     case 11:
       return directory(true);
+    case 15:
+      return companiesPage();
     case 12:
       return reports();
+    case 14:
+      return ledger();
     case 13:
       return settings();
     case 10:
@@ -519,7 +574,8 @@ function content() {
 }
 function render() {
   rememberMenu();
-  app.innerHTML = `<aside>${brand}<div class="company">${icon("building-2")}<b>${esc(s.name)}</b></div><nav>${nav.map((n, i) => ([0, 3, 6, 9].includes(i) ? "<small>" + { 0: "OPERATIONS", 3: "FINANCE", 6: "INTELLIGENCE", 9: "WORKSPACE" }[i] + "</small>" : "") + btn("nav", n, icons[i], page === i ? "active" : "", i)).join("")}</nav><footer><div><b>${esc(s.m.name)}</b><br>${s.m.role}</div>${btn("logout", "Sign out", "log-out")}</footer></aside><main class="dash"><header>${btn("menu", "", "menu", "mobile")}<div class="search">${icon("search")}<input id="search" placeholder="Search shipments, cities, vehicles…" value="${esc(search)}"></div>${s.demo ? "<small>Demo</small>" : ""}${btn("refresh", "", "refresh-cw")}${btn("bell", d.alerts ? jobs.filter(late).length : "", "bell")}<b class="avatar">${esc(s.m.name[0])}</b></header><article><header><div><h1>${nav[page]}</h1><p>${date(day())} &nbsp; · &nbsp; ${esc(s.name)}</p></div>${s.ops ? btn("book", "New shipment", "plus", "primary") : ""}</header>${content()}</article></main>`;
+  if (!allowed(page)) page = s.menus[0];
+  app.innerHTML = `<aside>${brand}<div class="company">${icon("building-2")}<b>${esc(s.name)}</b></div><nav>${navigation()}</nav><footer><div><b>${esc(s.m.name)}</b><br>${s.m.role}</div>${btn("logout", "Sign out", "log-out")}</footer></aside><main class="dash"><header>${btn("menu", "", "menu", "mobile")}<div class="search">${icon("search")}<input id="search" placeholder="Search shipments, cities, vehicles…" value="${esc(search)}"></div>${s.demo ? "<small>Demo</small>" : ""}${btn("refresh", "", "refresh-cw")}${btn("bell", d.alerts ? jobs.filter(late).length : "", "bell")}<b class="avatar">${esc(s.m.name[0])}</b></header><article><header><div><h1>${nav[page]}</h1><p>${date(day())} &nbsp; · &nbsp; ${esc(s.name)}</p></div>${s.ops && page !== 15 ? btn("book", "New shipment", "plus", "primary") : ""}</header>${content()}</article></main>`;
   paint();
   const menu = $("aside nav");
   menu.scrollTop = sideOffset;
@@ -528,7 +584,14 @@ function render() {
   $("#search").setAttribute("aria-label", "Search shipments");
   $('[data-a="menu"]').setAttribute("aria-label", "Toggle navigation");
   $('[data-a="refresh"]').setAttribute("aria-label", "Refresh workspace");
-  $('[data-a="bell"]').setAttribute("aria-label", "View delay alerts");
+  $('[data-a="bell"]')?.setAttribute("aria-label", "View delay alerts");
+  if (!allowed(1)) {
+    $(".search").hidden = true;
+    $("#search").disabled = true;
+    document
+      .querySelectorAll(".donut button")
+      .forEach((el) => (el.disabled = true));
+  }
   $("#search").placeholder = "Search shipments, routes, drivers…  /";
   $(".search").insertAdjacentHTML(
     "beforeend",
@@ -551,7 +614,9 @@ function popup(title, body) {
     body;
   paint();
   modal.showModal();
-  modal.querySelector('[data-a="close"]').setAttribute("aria-label", "Close dialog");
+  modal
+    .querySelector('[data-a="close"]')
+    .setAttribute("aria-label", "Close dialog");
   modal.scrollTop = 0;
 }
 document.onclick = (e) => {
@@ -562,21 +627,44 @@ document.onclick = (e) => {
     $("aside").classList.remove("show");
     return;
   }
+  const ring = e.target.closest(".donut > div");
+  if (ring && !busy && allowed(1)) {
+    if (e.target.closest("strong"))
+      return ($(".metricLink") || $("nav [data-id='1']")).click();
+    const box = ring.getBoundingClientRect();
+    const part =
+      (Math.atan2(
+        e.clientX - box.left - box.width / 2,
+        box.top + box.height / 2 - e.clientY,
+      ) /
+        (2 * Math.PI) +
+        1) %
+      1;
+    const buttons = [...ring.parentElement.querySelectorAll("[data-a=status]")];
+    const counts = buttons.map((b) => Number(b.querySelector("b").textContent));
+    let offset = part * sum(counts, (x) => x);
+    return buttons.find((_, i) => (offset -= counts[i]) < 0)?.click();
+  }
   const el = e.target.closest("button[type=button]");
   if (!el || busy) return;
   const { a, id } = el.dataset,
     j = jobs?.find((x) => x.id === id);
+  if (s && !controlAllowed(a, id)) return;
   if (["register", "login"].includes(a)) return auth(a === "register");
   if (["demo", "logout", "toggle", "alerts"].includes(a))
     return save(a, { id });
-  if (a === "nav" || a === "status") {
+  if (a === "nav" || a === "status" || a === "overview") {
     rememberMenu();
     if (a === "nav" && page === +id && !search && !filter) {
       $("aside").classList.remove("show");
       return;
     }
     page = a === "nav" ? +id : 1;
-    filter = a === "status" ? states[id] : "";
+    filter = a === "status" ? states[id] : a === "overview" ? id : "";
+    if (a === "nav" && ![0, 1].includes(page)) {
+      shipmentRange = null;
+      shipmentBasis = "created";
+    }
     search = "";
     render();
     window.scrollTo(0, 0);
@@ -600,6 +688,41 @@ document.onclick = (e) => {
     popup(title, form(a, fields, label, id));
   }
   switch (a) {
+    case "workspace":
+      return switchCompany(id);
+    case "onboard":
+      return show(
+        "Onboard company",
+        f("company", "Company name") +
+          f("address", "Office address") +
+          f("phone", "Office phone", "tel"),
+        "Create & manage team",
+      );
+    case "checkMenus":
+      modal
+        .querySelectorAll("[name=menus]")
+        .forEach((input) => (input.checked = id === "all"));
+      return;
+    case "permissions": {
+      const member = s.team.find((u) => u.id === id);
+      return show(
+        "Access · " + esc(member.name),
+        accessPicker(member.menus),
+        "Save permissions",
+      );
+    }
+    case "reloadTracking":
+      return location.reload();
+    case "trackTab":
+      for (const tab of document.querySelectorAll("[data-a=trackTab]")) {
+        const chosen = tab.dataset.id === id;
+        tab.classList.toggle("selected", chosen);
+        tab.setAttribute("aria-pressed", String(chosen));
+        document.getElementById(tab.dataset.id).hidden = !chosen;
+      }
+      return;
+    case "range":
+      return applyRange(id);
     case "queue":
       queueKey = id;
       $("#tasks").outerHTML = taskPanel();
@@ -651,7 +774,7 @@ document.onclick = (e) => {
             ? f("contact", "Contact person & phone", "text", x.contact) +
               f("address", "Billing address", "text", x.address) +
               gst(x.gstin)
-            : f("driver", "Driver & phone", "text", x.driver) +
+            : driverFields(x) +
               f("kind", "Vehicle type / capacity", "text", x.kind) +
               f("renewal", "Next document renewal", "date", x.renewal)),
       );
@@ -698,16 +821,28 @@ document.onclick = (e) => {
       return api(a, { id })
         .then((x) => {
           if (!x) return;
-          const types = { png: "image/png", jpg: "image/jpeg", pdf: "application/pdf" };
-          if (!Object.hasOwn(types, x.kind) || !x.body) throw new Error("Missing proof");
+          const types = {
+            png: "image/png",
+            jpg: "image/jpeg",
+            pdf: "application/pdf",
+          };
+          if (!Object.hasOwn(types, x.kind) || !x.body)
+            throw new Error("Missing proof");
           download(
             "POD-" + j.number + "." + x.kind,
             Uint8Array.from(atob(x.body), (c) => c.charCodeAt(0)),
             types[x.kind],
           );
         })
-        .catch(() => toast("Could not download POD. Refresh the workspace and retry. If it still fails, contact your admin about ZR-" + j.number + "."));
+        .catch(() =>
+          toast(
+            "Could not download POD. Refresh the workspace and retry. If it still fails, contact your admin about ZR-" +
+              j.number +
+              ".",
+          ),
+        );
     case "share":
+      return save(a, { id, includePhone: !!$("#includePhone")?.checked });
     case "revoke":
       return save(a, { id });
     case "copy":
@@ -729,7 +864,7 @@ document.onclick = (e) => {
           f("destination", "To", "text", j?.destination) +
           f("vehicle", "Vehicle number", "text", j?.vehicle, 'list="trucks"') +
           choices("trucks", d.fleet) +
-          f("driver", "Driver & phone", "text", j?.driver) +
+          driverFields(j) +
           f("freight", "Freight (₹)", "number", j?.freight, 'min=".01"') +
           f("tax", "GST (%)", "number", j?.tax, 'min="0" max="100"') +
           "</div>" +
@@ -750,7 +885,7 @@ document.onclick = (e) => {
       );
     case "member":
       return show(
-        "Add team member",
+        "Add user · " + esc(s.name),
         f("name", "Full name") +
           f("email", "Work email", "email") +
           f(
@@ -760,7 +895,8 @@ document.onclick = (e) => {
               ? ["Manager", "Operator", "Accountant", "Viewer"]
               : ["Operator", "Accountant", "Viewer"],
           ) +
-          f("password", "Password · 10+ characters", "password"),
+          f("password", "Password · 10+ characters", "password") +
+          accessPicker(),
         "Create user",
       );
     case "docs":
@@ -820,6 +956,7 @@ document.onclick = (e) => {
             Route: j.origin + " → " + j.destination,
             Vehicle: j.vehicle,
             Driver: j.driver,
+            "Driver phone": j.driverPhone,
             Due: date(j.due),
             POD: j.pod,
             Freight: money(j.freight),
@@ -850,9 +987,20 @@ document.onsubmit = async (e) => {
     reader.readAsDataURL(file);
     return;
   }
-  save(a, { id, ...Object.fromEntries(new FormData(e.target)) });
+  const data = new FormData(e.target);
+  const values = Object.fromEntries(data);
+  if (a === "permissions" || a === "member") {
+    values.menus = data.getAll("menus").map(Number);
+    if (!values.menus.length) return toast("Choose at least one menu");
+  }
+  save(a, { id, ...values });
 };
 document.onchange = (e) => {
+  if (e.target.id === "customerFilter") {
+    ledgerCustomer = e.target.value;
+    render();
+    return;
+  }
   if (e.target.id === "recent" && e.target.value)
     return reuse(
       jobs.find((x) => x.id === e.target.value),
@@ -860,7 +1008,10 @@ document.onchange = (e) => {
     );
   if (e.target.name === "vehicle") {
     const vehicle = d.fleet.find((x) => x.name === e.target.value);
-    if (vehicle) $("[name=driver]").value = vehicle.driver;
+    if (vehicle) {
+      $("[name=driver]").value = vehicle.driver;
+      $("[name=driverPhone]").value = vehicle.driverPhone || "";
+    }
   }
   if (e.target.id === "filter") {
     filter = e.target.value;
@@ -875,6 +1026,7 @@ document.onkeydown = (e) => {
     if ($("#matches")) $("#matches").hidden = true;
   }
   if (
+    allowed(1) &&
     e.key === "/" &&
     !e.ctrlKey &&
     !e.altKey &&
@@ -888,6 +1040,8 @@ document.onkeydown = (e) => {
   }
   if (e.target.id === "search" && e.key === "Enter") {
     search = e.target.value.trim();
+    shipmentRange = null;
+    shipmentBasis = "created";
     page = 1;
     filter = "";
     render();

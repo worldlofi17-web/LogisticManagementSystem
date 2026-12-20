@@ -1,3 +1,54 @@
+.search[hidden] {
+  display: none;
+}
+.accessPicker {
+  border: 1px solid #dae6e5;
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.accessPicker legend {
+  font-weight: 650;
+}
+.accessPicker p {
+  font-size: 12px;
+}
+.accessPicker > div {
+  display: flex;
+  gap: 22px;
+  margin: 6px 0;
+}
+.accessPicker section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(162px, 1fr));
+  gap: 7px;
+}
+.accessPicker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f4f8f7;
+  font-size: 12px;
+  cursor: pointer;
+}
+.accessPicker label:has(:checked) {
+  color: #066353;
+  background: #e5f5f0;
+}
+.accessPicker input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: #087967;
+}
+dialog:has(.accessPicker) {
+  width: min(94vw, 560px);
+}
+.donut > div {
+  cursor: pointer;
+}
 aside {
   overflow: hidden;
 }
@@ -185,16 +236,151 @@ aside nav button {
 .internal h4 {
   margin: 0;
 }
+.metricLink {
+  display: block;
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.metricLink:hover,
+.metricLink:focus-visible {
+  border-color: #119982;
+  box-shadow: 0 4px 14px #12685712;
+}
+.shortcuts,
+.period,
+.phoneShare {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.shortcuts {
+  margin-bottom: 18px;
+}
+.phoneShare {
+  width: 100%;
+  font-weight: 500;
+}
+.phoneShare input {
+  accent-color: #087967;
+}
+.ranges {
+  padding: 18px;
+}
+.period:first-child {
+  align-items: end;
+  margin-bottom: 14px;
+}
+.period label {
+  flex: 1 1 155px;
+  min-width: 0;
+}
+.period button:not(.primary) {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.period small {
+  margin-left: auto;
+}
+#customerFilter {
+  max-width: 100%;
+}
 .tracking {
-  margin: 10vh auto;
+  margin: 5vh auto;
   background: white;
-  width: min(92%, 540px);
+  width: min(94%, 600px);
   border-radius: 20px;
   box-shadow: 0 12px 55px #09372f10;
-  padding: 36px;
+  padding: clamp(16px, 4vw, 30px);
+  overflow-wrap: anywhere;
 }
-.tracking p {
-  margin: 26px 0;
+.tracking article {
+  margin: 22px 0;
+  padding: 22px;
+  border-radius: 16px;
+  background: linear-gradient(130deg, #08373a, #0a665b);
+  color: white;
+}
+.tracking .route,
+.eta,
+.crew,
+.checkin,
+.call,
+.tracking li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.route {
+  margin: 24px 0;
+  justify-content: space-between;
+}
+.route h1 {
+  min-width: 0;
+  font-size: clamp(19px, 4vw, 28px);
+}
+.route svg,
+.eta {
+  color: #c3fc87;
+}
+.tracking .tabs {
+  margin: 0 0 15px;
+}
+.tracking .tabs button {
+  flex: 1;
+  padding: 12px;
+}
+.crew,
+.checkin,
+.tracking li {
+  padding: 16px 8px;
+  border-bottom: 1px solid #edf1f1;
+}
+.crew,
+.checkin {
+  color: #557073;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.crew b,
+.checkin b,
+.tracking small {
+  display: block;
+  margin-top: 5px;
+}
+.crew b,
+.checkin b {
+  font-size: 16px;
+  color: #0a3032;
+}
+.crew > div,
+.checkin > div {
+  flex: 1;
+  min-width: 115px;
+}
+.call,
+.checkin {
+  background: #edf8f5;
+  border-radius: 12px;
+  padding: 12px;
+}
+.call,
+.reached svg {
+  color: #087967;
+}
+.tracking ol {
+  list-style: none;
+  padding: 0;
+  color: #748589;
+}
+.reached {
+  color: #0a3032;
+}
+.tracking > small {
+  margin-top: 22px;
+  text-align: center;
 }
 #url {
   width: 100%;
