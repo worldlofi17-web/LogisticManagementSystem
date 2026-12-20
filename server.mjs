@@ -1,4 +1,5 @@
 import express from "express";
+import { readFileSync } from "node:fs";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import {
@@ -34,15 +35,16 @@ app.use(
   }),
   express.json({ limit: "3mb" }),
 );
-app.use(express.static("public"));
+if (!process.env.VERCEL) app.use(express.static("public"));
+// Express on Vercel runs separately from the public static directory.
+app.get("/", (q, r) =>
+  r.type("html").send(readFileSync(new URL("./public/index.html", import.meta.url))),
+);
 app.get("/icons.js", (q, r) =>
-  r.sendFile("node_modules/lucide/dist/umd/lucide.min.js", { root: "." }),
+  r.type("js").send(readFileSync(new URL("./node_modules/lucide/dist/umd/lucide.min.js", import.meta.url))),
 );
 app.get("/font.woff2", (q, r) =>
-  r.sendFile(
-    "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-    { root: "." },
-  ),
+  r.type("woff2").send(readFileSync(new URL("./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2", import.meta.url))),
 );
 const hash = (t) => createHash("sha256").update(t).digest("hex");
 const derive = async (p, s) =>

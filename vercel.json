@@ -1,8 +1,7 @@
 {
   "functions": {
-    "server.mjs": { "includeFiles": "supabase-ca.crt" }
-  },
-  "rewrites": [
-    { "source": "/", "destination": "/index.html" }
-  ]
+    "server.mjs": {
+      "includeFiles": "{supabase-ca.crt,public/index.html,node_modules/lucide/dist/umd/lucide.min.js,node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2}"
+    }
+  }
 }
